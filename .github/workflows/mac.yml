@@ -1,0 +1,41 @@
+# What a person with a new Expo app does on their Mac, following docs/getting-started.md and docs/react-native.md
+name: mac
+on: { push: { branches: ['mac/**'] } }
+permissions: { contents: read }
+jobs:
+  mac:
+    strategy: { fail-fast: false, matrix: { os: [macos-26, xcode-27] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - run: sw_vers; xcodebuild -version; node -v; uname -m
+      - name: a new Expo app
+        run: npx --yes create-expo-app@latest MyApp --yes 2>&1 | tail -15; cat MyApp/package.json
+      - name: getting-started.md section 4, word for word, in the project
+        continue-on-error: true
+        working-directory: MyApp
+        run: xcodebuild build -scheme MyApp -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -derivedDataPath dd
+      - name: react-native.md, Release builds, step 1, word for word
+        id: release
+        continue-on-error: true
+        working-directory: MyApp
+        run: |
+          npx expo prebuild --platform ios                   # Expo; bare React Native: (cd ios && pod install)
+          set -o pipefail
+          time xcodebuild build -workspace ios/MyApp.xcworkspace -scheme MyApp -configuration Release \
+            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath build | tail -40
+          ls build/Build/Products/Release-iphonesimulator | head
+          tar -C build/Build/Products/Release-iphonesimulator -czf ../release.tgz MyApp.app
+      - name: a development build (no command in the docs)
+        continue-on-error: true
+        working-directory: MyApp
+        run: |
+          npx expo install expo-dev-client 2>&1 | tail -5
+          npx expo prebuild --platform ios --clean 2>&1 | tail -5
+          set -o pipefail
+          time xcodebuild build -workspace ios/MyApp.xcworkspace -scheme MyApp -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -derivedDataPath build | tail -40
+          tar -C build/Build/Products/Debug-iphonesimulator -czf ../dev.tgz MyApp.app
+      - run: tar --exclude node_modules --exclude ios --exclude build --exclude dd -czf project.tgz MyApp; ls -la *.tgz
+      - uses: actions/upload-artifact@v4
+        with: { name: 'expo-${{ matrix.os }}', path: '*.tgz', retention-days: 7 }
