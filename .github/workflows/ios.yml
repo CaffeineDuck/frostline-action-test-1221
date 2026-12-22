@@ -1,0 +1,16 @@
+# .github/workflows/ios.yml
+name: iOS
+on: [pull_request, workflow_dispatch]   # workflow_dispatch: run it by hand from the Actions tab
+permissions:
+  contents: read
+  pull-requests: write        # the results comment
+jobs:
+  ios:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: crowd-volt/frostline@v0.2.0     # pin the commit SHA of the release you reviewed
+        with:
+          app: frostline-sample-paritylab/ParityLab.app             # an arm64 simulator build
+          flows: frostline-sample-paritylab/parity.yaml                      # a Maestro flow file, or a folder run as a suite
