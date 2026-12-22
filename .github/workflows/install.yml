@@ -1,0 +1,57 @@
+# The one-line install's own steps on a terminal, on a fresh machine: the released installer, and the same with crowd-volt/frostline#50
+name: install
+on: { push: { branches: ['install/**'] } }
+permissions: {}
+jobs:
+  install:
+    strategy: { fail-fast: false, matrix: { arm: [release, fixed], n: [1, 2] } }
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - name: the release's files, checked; the fix put into the installer
+        run: |
+          sudo chmod go-w /opt
+          mkdir -p ~/frostline ~/out && cd ~/frostline
+          for f in install-canon4.38.48.sh frostline-kit-canon4.38.48.tar SHA256SUMS; do
+            curl -fsSLO "https://github.com/crowd-volt/frostline/releases/download/v0.2.0/$f"; done
+          grep -E ' (install-canon|frostline-kit-canon)' SHA256SUMS | sha256sum -c -
+          if [ '${{ matrix.arm }}' = fixed ]; then
+            curl -fsSL https://github.com/crowd-volt/frostline/commit/abcac1256607006f5ecf70bd6dcd7b1909449d87.diff > ~/pr.diff
+            python3 - <<'P'
+          import os,re
+          d=open(os.path.expanduser('~/pr.diff')).read()
+          open(os.path.expanduser('~/one.diff'),'w').write(re.split(r'(?=^diff --git )',d,flags=re.M)[1])
+          P
+            patch install-canon4.38.48.sh ~/one.diff
+          fi
+          grep -n 'kill -KILL "$TICK"\|"$BASHPID" = "$$" \] || return 0' install-canon4.38.48.sh || echo "installer as released"
+      - name: install on a terminal, and watch its private folder
+        run: |
+          cd ~/frostline
+          sudo bash -c 'while [ ! -e /tmp/over ]; do echo "$(date +%s.%N) $(ls -d /run/frostline-install.???????? 2>/dev/null | wc -l)"; sleep 0.2; done > /tmp/folder.log' &
+          t0=$(date +%s.%N)
+          rc=0; script -qefc "stty cols 160; sudo bash install-canon4.38.48.sh --kit $PWD/frostline-kit-canon4.38.48.tar --yes --keep-prev" ~/out/install.typescript > /dev/null || rc=$?
+          t1=$(date +%s.%N); touch /tmp/over; wait
+          cp /tmp/folder.log ~/out/; sudo cp /var/log/frostline-install.log ~/out/; sudo chown "$USER" ~/out/*
+          T0=$t0 T1=$t1 RC=$rc python3 - <<'P' | tee ~/out/verdict.txt
+          import os,re
+          o=os.path.expanduser('~/out/'); t0,t1=float(os.environ['T0']),float(os.environ['T1'])
+          s=re.sub(r'\x1b\[[0-9;?]*[a-zA-Z]','',open(o+'install.typescript',errors='replace').read()).replace('\r','\n')
+          w=[l.split() for l in open(o+'folder.log')]; there=[float(a) for a,b in w if int(b)]
+          print('exit',os.environ['RC'],'seconds %.1f'%(t1-t0))
+          print('folder: first seen +%.1f s, last seen +%.1f s, install ended +%.1f s'%(there[0]-t0,there[-1]-t0,t1-t0) if there else 'folder: never seen')
+          print('raw bash lines:',len(re.findall(r'line \d+:',s)))
+          for l in s.split('\n'):
+              if re.search(r'line \d+:|installing |Metal \(|Video encoder|First launch.*(done|warning)|Frostline is installed|✗|Download and unpack.*done|8\.5 GB in',l) and not re.search(r'[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]',l): print('  ',l.strip()[:200])
+          P
+          exit $rc
+      - name: Settings, first pictures
+        run: |
+          set +e; export FROSTLINE_OUTPUT=human; cd ~/out
+          shots() { frostline up settings | grep -v '^ *[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]'; frostline look --out $1-0s.png; timeout 15 frostline wait --gone 'Settings' --timeout 12; frostline look --out $1-12s.png
+            frostline logs --service iconservicesagent --tail 40 > $1-icons.log 2>&1; frostline down --all --wait; }
+          shots first; shots second
+          frostline doctor > doctor.txt; true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'out-${{ matrix.arm }}-${{ matrix.n }}', path: ~/out, retention-days: 3 }
