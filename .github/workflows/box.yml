@@ -1,0 +1,34 @@
+# A fresh arm64 machine to follow the docs on, by hand. No secrets, no token rights, key-only ssh.
+name: box
+on:
+  push:
+    branches: ['stranger/**']
+permissions: {}
+jobs:
+  box:
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [a, b, agent]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 340
+    steps:
+      - name: open the door
+        run: |
+          sudo useradd -m -s /bin/bash -G sudo dev
+          echo 'dev ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/dev > /dev/null
+          sudo install -d -m 700 -o dev -g dev /home/dev/.ssh
+          echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOdjZYDcfwkcS0mJqSpYPNZwhPELRwjx+b7emXYv+1lb stranger' | sudo tee /home/dev/.ssh/authorized_keys > /dev/null
+          sudo chown dev:dev /home/dev/.ssh/authorized_keys; sudo chmod 600 /home/dev/.ssh/authorized_keys
+          printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\nAllowUsers dev\nListenAddress 127.0.0.1\n' | sudo tee /etc/ssh/sshd_config.d/00-stranger.conf > /dev/null
+          sudo systemctl restart ssh
+          curl -fsSL -o /tmp/cloudflared https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-arm64
+          chmod +x /tmp/cloudflared
+          nohup /tmp/cloudflared tunnel --no-autoupdate --url ssh://127.0.0.1:22 > /tmp/tunnel.log 2>&1 &
+          for i in $(seq 60); do grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' /tmp/tunnel.log | head -1 > /tmp/door.txt; [ -s /tmp/door.txt ] && break; sleep 2; done
+          cat /tmp/door.txt | wc -c
+      - uses: actions/upload-artifact@v4
+        with: { name: 'door-${{ matrix.name }}', path: /tmp/door.txt, retention-days: 1 }
+      - name: stay
+        run: |
+          for i in $(seq 1900); do [ -e /tmp/finished ] && exit 0; sleep 10; done
