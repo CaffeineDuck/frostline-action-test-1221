@@ -19,7 +19,7 @@ jobs:
             curl -fsSL "https://github.com/expo/expo-go-releases/releases/download/Expo-Go-$v/Expo-Go-$v.tar.gz" | tar -xz --no-same-owner -C "$app"
           done
           nproc; free -m; df -h /
-      - uses: crowd-volt/frostline/preview@5e5713d6fddf2a28b7e4014d4b2c334659c683a3
+      - uses: crowd-volt/frostline/preview@7dc7e01fdbb38b91e67bc53b779b5bddb0a747d5
         with:
           version: v0.2.0
           base-app: ${{ runner.temp }}/base/ExpoGo.app
