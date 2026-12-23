@@ -1,10 +1,10 @@
-# How long from the install command to a phone on the screen: the released installer as it is, and with --no-prewarm (docs/ci.md)
+# The first phone after an install with --no-prewarm (docs/ci.md): alone, and 5, 30 and 60 s after a background start of another one
 name: install
 on: { push: { branches: ['install/**'] } }
 permissions: {}
 jobs:
   install:
-    strategy: { fail-fast: false, matrix: { arm: [now, none, kick], n: [1, 2] } }
+    strategy: { fail-fast: false, matrix: { arm: [none, kick5, kick30, kick60], n: [1, 2, 3] } }
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -20,19 +20,16 @@ jobs:
           cd ~/frostline; m() { echo "$1 $(date +%s.%N)" >> ~/out/marks; }; opt=; [ '${{ matrix.arm }}' = now ] || opt=--no-prewarm
           m start; rc=0; script -qefc "stty cols 160; sudo bash install-canon4.38.48.sh --kit $PWD/frostline-kit-canon4.38.48.tar --yes $opt" ~/out/install.typescript > /dev/null || rc=$?; m installed
           export FROSTLINE_OUTPUT=json
-          if [ '${{ matrix.arm }}' = kick ]; then frostline _cache-kick --build > ~/out/kick.json 2>&1 || true; sleep 5; m kicked; fi
+          arm='${{ matrix.arm }}'; case $arm in kick*) frostline _cache-kick --build > ~/out/kick.json 2>&1 || true; sleep ${arm#kick}; m kicked;; esac
           frostline up settings > ~/out/up1.json 2> ~/out/up1.err || true; m up1
-          frostline look --out ~/out/first.png > /dev/null 2>&1; frostline status > ~/out/status1.json 2>&1; frostline down --wait > /dev/null 2>&1; m down1
-          frostline up settings > ~/out/up2.json 2> ~/out/up2.err || true; m up2; frostline down --wait > /dev/null 2>&1
-          timeout 900 frostline wait --for cache-ready --timeout 880 > ~/out/ready.json 2>&1 || true; m cache_ready
-          frostline up settings > ~/out/up3.json 2> ~/out/up3.err || true; m up3; frostline down --wait > /dev/null 2>&1
+          frostline status > ~/out/status1.json 2>&1; R=$(python3 -c 'import json,os;print(json.loads(open(os.path.expanduser("~/out/up1.json")).read().splitlines()[-1])["run"])'); mkdir -p ~/out/run; for f in $(sudo find ~/.local/state/frostline/runs/$(basename $R) -maxdepth 1 -name '*.log' -size -300k); do sudo cp $f ~/out/run/; done
           FROSTLINE_OUTPUT=human frostline doctor > ~/out/doctor.txt 2>&1 || true
           sudo cp /var/log/frostline-install.log ~/out/; cp ~/.local/state/frostline/frostline-agent/bgcache.log ~/out/ 2>/dev/null; sudo chown -R "$USER" ~/out
           python3 - <<'P' | tee ~/out/verdict.txt
           import json,os
           o=os.path.expanduser('~/out/'); r=[l.split() for l in open(o+'marks')]; t=[float(b) for a,b in r]
           for i in range(1,len(r)): print('%-12s %6.1f   %7.1f since the command'%(r[i][0],t[i]-t[i-1],t[i]-t[0]))
-          for n in (1,2,3):
+          for n in (1,):
               try: d=json.loads(open(o+'up%d.json'%n).read().splitlines()[-1]); print(n,d.get('ok'),d.get('error'),str(d.get('message'))[:200],d.get('up_s'),(d.get('boot') or {}).get('first_frame'),d.get('phases'),d.get('cache_warning'))
               except Exception as e: print(n,repr(e))
           P
