@@ -1,0 +1,42 @@
+# How long from the install command to a phone on the screen: the released installer as it is, and with --no-prewarm (docs/ci.md)
+name: install
+on: { push: { branches: ['install/**'] } }
+permissions: {}
+jobs:
+  install:
+    strategy: { fail-fast: false, matrix: { arm: [now, none, kick], n: [1, 2] } }
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - name: the release's files, checked
+        run: |
+          sudo chmod go-w /opt; nproc; free -g | head -2
+          mkdir -p ~/frostline ~/out && cd ~/frostline
+          for f in install-canon4.38.48.sh frostline-kit-canon4.38.48.tar SHA256SUMS; do
+            curl -fsSLO "https://github.com/crowd-volt/frostline/releases/download/v0.2.0/$f"; done
+          grep -E ' (install-canon|frostline-kit-canon)' SHA256SUMS | sha256sum -c -
+      - name: install, then the first phone at once
+        run: |
+          cd ~/frostline; m() { echo "$1 $(date +%s.%N)" >> ~/out/marks; }; opt=; [ '${{ matrix.arm }}' = now ] || opt=--no-prewarm
+          m start; rc=0; script -qefc "stty cols 160; sudo bash install-canon4.38.48.sh --kit $PWD/frostline-kit-canon4.38.48.tar --yes $opt" ~/out/install.typescript > /dev/null || rc=$?; m installed
+          export FROSTLINE_OUTPUT=json
+          if [ '${{ matrix.arm }}' = kick ]; then frostline _cache-kick --build > ~/out/kick.json 2>&1 || true; sleep 5; m kicked; fi
+          frostline up settings > ~/out/up1.json 2> ~/out/up1.err || true; m up1
+          frostline look --out ~/out/first.png > /dev/null 2>&1; frostline status > ~/out/status1.json 2>&1; frostline down --wait > /dev/null 2>&1; m down1
+          frostline up settings > ~/out/up2.json 2> ~/out/up2.err || true; m up2; frostline down --wait > /dev/null 2>&1
+          timeout 900 frostline wait --for cache-ready --timeout 880 > ~/out/ready.json 2>&1 || true; m cache_ready
+          frostline up settings > ~/out/up3.json 2> ~/out/up3.err || true; m up3; frostline down --wait > /dev/null 2>&1
+          FROSTLINE_OUTPUT=human frostline doctor > ~/out/doctor.txt 2>&1 || true
+          sudo cp /var/log/frostline-install.log ~/out/; cp ~/.local/state/frostline/frostline-agent/bgcache.log ~/out/ 2>/dev/null; sudo chown -R "$USER" ~/out
+          python3 - <<'P' | tee ~/out/verdict.txt
+          import json,os
+          o=os.path.expanduser('~/out/'); r=[l.split() for l in open(o+'marks')]; t=[float(b) for a,b in r]
+          for i in range(1,len(r)): print('%-12s %6.1f   %7.1f since the command'%(r[i][0],t[i]-t[i-1],t[i]-t[0]))
+          for n in (1,2,3):
+              try: d=json.loads(open(o+'up%d.json'%n).read().splitlines()[-1]); print(n,d.get('ok'),d.get('error'),str(d.get('message'))[:200],d.get('up_s'),(d.get('boot') or {}).get('first_frame'),d.get('phases'),d.get('cache_warning'))
+              except Exception as e: print(n,repr(e))
+          P
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'out-${{ matrix.arm }}-${{ matrix.n }}', path: ~/out, retention-days: 3 }
