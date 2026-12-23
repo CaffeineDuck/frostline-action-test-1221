@@ -19,7 +19,7 @@ jobs:
             curl -fsSL "https://github.com/expo/expo-go-releases/releases/download/Expo-Go-$v/Expo-Go-$v.tar.gz" | tar -xz --no-same-owner -C "$app"
           done
           nproc; free -m; df -h /
-      - uses: crowd-volt/frostline/preview@313ab56cdbf72d629d7233c5b560a89c4823776e
+      - uses: crowd-volt/frostline/preview@5e5713d6fddf2a28b7e4014d4b2c334659c683a3
         with:
           version: v0.2.0
           base-app: ${{ runner.temp }}/base/ExpoGo.app
@@ -27,5 +27,6 @@ jobs:
           base-flow: base/flows/tabs.yaml
           head-flow: head/flows/tabs.yaml
           device-types: iphone-17, iphone-17-pro-max
+          keep-base: true
       - if: always()
         run: free -m; df -h /
