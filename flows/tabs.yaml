@@ -1,0 +1,19 @@
+appId: host.exp.Exponent
+name: Three tabs
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Diagnostics"
+    timeout: 60000
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: home
+- tapOn: "Diagnostics"
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: diagnostics
+- tapOn: "Settings"
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: settings

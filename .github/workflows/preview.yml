@@ -1,0 +1,31 @@
+name: preview
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write          # the comment
+jobs:
+  preview:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: head, persist-credentials: false }
+      - uses: actions/checkout@v5
+        with: { path: base, ref: "${{ github.event.pull_request.base.sha }}", persist-credentials: false }
+      - name: The app each commit names (Expo Go's own simulator build)
+        run: |
+          for side in base head; do
+            v=$(cat $side/expo-go.txt); app="$RUNNER_TEMP/$side/ExpoGo.app"; mkdir -p "$app"
+            curl -fsSL "https://github.com/expo/expo-go-releases/releases/download/Expo-Go-$v/Expo-Go-$v.tar.gz" | tar -xz --no-same-owner -C "$app"
+          done
+          nproc; free -m; df -h /
+      - uses: crowd-volt/frostline/preview@313ab56cdbf72d629d7233c5b560a89c4823776e
+        with:
+          version: v0.2.0
+          base-app: ${{ runner.temp }}/base/ExpoGo.app
+          head-app: ${{ runner.temp }}/head/ExpoGo.app
+          base-flow: base/flows/tabs.yaml
+          head-flow: head/flows/tabs.yaml
+          device-types: iphone-17, iphone-17-pro-max
+      - if: always()
+        run: free -m; df -h /
